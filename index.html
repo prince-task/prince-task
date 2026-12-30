@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prince Task</title>
+<style>
+body{margin:0;background:#f2f5f3;color:#14231d;font:16px/1.6 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1,h3{margin:0}
+.c{background:#fff;border:1px solid #d8e1dc;border-radius:12px;padding:14px;margin:10px 0;display:grid;gap:8px;overflow-wrap:anywhere}
+.m{color:#5d6f66;font-size:14px}.n{background:#fff1cc;border-radius:8px;padding:8px 12px}
+.b{background:#0b7a53;color:#fff;border-radius:12px;padding:14px;margin:12px 0}
+nav{display:flex;gap:6px;flex-wrap:wrap}nav button{flex:1}
+button{font:inherit;padding:8px 10px;border-radius:8px;border:1px solid #0b7a53;background:#fff;color:#0b7a53}
+button.p{background:#0b7a53;color:#fff}
+input,select,textarea{font:inherit;width:100%;box-sizing:border-box;padding:9px;border:1px solid #d8e1dc;border-radius:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>👑 Prince Task</h1>
+<p id="msg" class="n" hidden></p>
+<div id="view">লোড হচ্ছে...</div>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({
+  apiKey:"AIzaSyAS2mrakLbmWG3AOZ0vx5135ARMsFWnt2E",
+  authDomain:"prince-task-d874b.firebaseapp.com",
+  projectId:"prince-task-d874b",
+  storageBucket:"prince-task-d874b.firebasestorage.app",
+  messagingSenderId:"825330232957",
+  appId:"1:825330232957:web:fa0d1a5ff2bc7bf48d0b14"
+});
+const auth=firebase.auth(),db=firebase.firestore();
+let user=null,admin=false,tab="tasks",tasks=[],subs=[],wds=[],users={},stop=[];
+const $=id=>document.getElementById(id);
+const val=id=>$(id).value.trim();
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const say=t=>{$("msg").textContent=t;$("msg").hidden=!t};
+const fail=e=>say("সমস্যা হয়েছে: "+(e.code||e.message));
+const st={pending:"অপেক্ষায়",approved:"অনুমোদিত",rejected:"বাতিল",paid:"পরিশোধিত"};
+const balance=uid=>subs.filter(s=>s.uid===uid&&s.status==="approved").reduce((a,s)=>a+s.pay,0)-wds.filter(w=>w.uid===uid&&w.status!=="rejected").reduce((a,w)=>a+w.amount,0);
+
+function watch(q,cb){stop.push(q.onSnapshot(s=>{cb(s.docs.map(d=>({id:d.id,...d.data()})));draw()},fail))}
+
+auth.onAuthStateChanged(async u=>{
+  stop.forEach(f=>f());stop=[];user=u;admin=false;tasks=[];subs=[];wds=[];users={};tab="tasks";
+  if(!u){draw(true);return}
+  try{await db.doc("admin/check").get();admin=true}catch(e){}
+  const own=n=>admin?db.collection(n):db.collection(n).where("uid","==",u.uid);
+  watch(db.collection("tasks"),x=>tasks=x);
+  watch(own("subs"),x=>subs=x);
+  watch(own("withdraws"),x=>wds=x);
+  if(admin)watch(db.collection("users"),x=>users=Object.fromEntries(x.map(p=>[p.id,p])));
+  else stop.push(db.doc("users/"+u.uid).onSnapshot(d=>{users[u.uid]=d.data();draw()},fail));
+  draw(true);
+});
+
+// রি-ড্র করার সময় যা টাইপ করা হচ্ছে তা রেখে দেয়
+function draw(fresh){
+  const keep={};if(!fresh)$("view").querySelectorAll("input,textarea,select").forEach(e=>keep[e.id]=e.value);
+  $("view").innerHTML=user?app():login();
+  for(const id in keep)if($(id))$(id).value=keep[id];
+}
+
+function login(){return `<div class="c"><h3>লগইন</h3><input id="email" type="email" placeholder="ইমেইল"><input id="pass" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"><button class="p" data-a="login">লগইন</button></div>
+<div class="c"><h3>নতুন অ্যাকাউন্ট</h3><div class="m">ওপরে ইমেইল ও পাসওয়ার্ড লিখে, নিচে নাম ও নম্বর দিন</div><input id="name" placeholder="আপনার নাম"><input id="phone" inputmode="numeric" placeholder="বিকাশ/নগদ নম্বর"><button data-a="signup">অ্যাকাউন্ট খুলুন</button></div>`}
+
+function app(){
+  const me=users[user.uid]||{};
+  let h=`<div class="b">ব্যালেন্স: <b>৳${balance(user.uid)}</b></div><nav>`+[["tasks","কাজ"],["mine","জমা"],["pay","টাকা তুলুন"],["profile","প্রোফাইল"]].map(([k,n])=>`<button data-tab="${k}" class="${tab===k?"p":""}">${n}</button>`).join("")+`</nav>`;
+  if(tab==="tasks")h+=tasks.map(t=>{const s=subs.find(x=>x.id===user.uid+"_"+t.id);return `<div class="c"><h3>${esc(t.title)} — ৳${esc(t.pay)}</h3><div>${esc(t.desc)}</div>${s?`<div class="m">জমা দিয়েছেন: ${st[s.status]}</div>`:`<textarea id="pr_${t.id}" placeholder="কাজের প্রমাণ বা লিংক"></textarea><button class="p" data-a="send" data-id="${t.id}">জমা দিন</button>`}</div>`}).join("")||"<p>এখন কোনো কাজ নেই।</p>";
+  if(tab==="mine")h+=subs.filter(s=>s.uid===user.uid).map(s=>`<div class="c"><h3>${esc(s.title)} — ৳${esc(s.pay)}</h3><div class="m">${st[s.status]}</div></div>`).join("")||"<p>এখনো কিছু জমা দেননি।</p>";
+  if(tab==="pay")h+=`<div class="c"><select id="way"><option>বিকাশ</option><option>নগদ</option></select><input id="num" inputmode="numeric" placeholder="নম্বর"><input id="amt" type="number" placeholder="কত টাকা (কমপক্ষে ৫০)"><button class="p" data-a="withdraw">আবেদন করুন</button><div class="m">পিন বা OTP কখনো কাউকে দেবেন না।</div></div>`+wds.filter(w=>w.uid===user.uid).map(w=>`<div class="c">${esc(w.way)} ৳${esc(w.amount)} — ${st[w.status]}</div>`).join("");
+  if(tab==="profile"){
+    h+=`<div class="c"><h3>👤 ${esc(me.name)}</h3><div>${esc(me.phone)}</div><div class="m">${esc(user.email)}</div><div class="m">আপনার UID: ${esc(user.uid)}</div><button data-a="logout">লগআউট</button></div>`;
+    if(admin){
+      const who=id=>esc(users[id]?.name)+" ("+esc(users[id]?.phone)+")";
+      h+=`<div class="c"><h3>নতুন কাজ যোগ করুন</h3><input id="t" placeholder="কাজের নাম"><textarea id="d" placeholder="বিবরণ"></textarea><input id="p" type="number" placeholder="পারিশ্রমিক"><button class="p" data-a="add">যোগ করুন</button></div>`;
+      h+=`<h3>চালু কাজ</h3>`+tasks.map(t=>`<div class="c">${esc(t.title)}<button data-a="del" data-id="${t.id}">সরিয়ে দিন</button></div>`).join("");
+      h+=`<h3>যাচাই করুন</h3>`+subs.filter(s=>s.status==="pending").map(s=>`<div class="c"><b>${esc(s.title)} — ৳${esc(s.pay)}</b><div>${who(s.uid)}</div><div>${esc(s.proof)}</div><button class="p" data-a="set" data-c="subs" data-s="approved" data-id="${s.id}">অনুমোদন</button><button data-a="set" data-c="subs" data-s="rejected" data-id="${s.id}">বাতিল</button></div>`).join("");
+      h+=`<h3>টাকার আবেদন</h3>`+wds.filter(w=>w.status==="pending").map(w=>`<div class="c"><b>${esc(w.way)} ৳${esc(w.amount)} → ${esc(w.num)}</b><div>${who(w.uid)}</div><div class="${balance(w.uid)<0?"n":"m"}">${balance(w.uid)<0?"⚠️ ব্যালেন্সের চেয়ে বেশি চেয়েছে, টাকা পাঠাবেন না":"ব্যালেন্স ঠিক আছে"}</div><button class="p" data-a="set" data-c="withdraws" data-s="paid" data-id="${w.id}">টাকা পাঠিয়েছি</button><button data-a="set" data-c="withdraws" data-s="rejected" data-id="${w.id}">বাতিল</button></div>`).join("");
+    }
+  }
+  return h;
+}
+
+const actions={
+  login:()=>auth.signInWithEmailAndPassword(val("email"),$("pass").value),
+  async signup(){
+    const name=val("name"),phone=val("phone");
+    if(!name||!/^01\d{9}$/.test(phone))return say("নাম আর ১১ সংখ্যার নম্বর দিন।");
+    const c=await auth.createUserWithEmailAndPassword(val("email"),$("pass").value);
+    await db.doc("users/"+c.user.uid).set({name,phone});
+  },
+  logout:()=>auth.signOut(),
+  async send(b){
+    const t=tasks.find(x=>x.id===b.dataset.id),proof=val("pr_"+t.id);
+    if(!proof)return say("আগে প্রমাণ লিখুন।");
+    await db.doc("subs/"+user.uid+"_"+t.id).set({uid:user.uid,task:t.id,title:t.title,pay:t.pay,proof,status:"pending"});
+    say("জমা হয়েছে।");
+  },
+  async withdraw(){
+    const num=val("num"),amount=Number(val("amt"));
+    if(!/^01\d{9}$/.test(num)||!Number.isInteger(amount)||amount<50||amount>balance(user.uid))return say("সঠিক নম্বর দিন। অঙ্ক কমপক্ষে ৫০ ও ব্যালেন্সের মধ্যে হতে হবে।");
+    await db.collection("withdraws").add({uid:user.uid,way:val("way"),num,amount,status:"pending"});
+    $("amt").value="";say("আবেদন জমা হয়েছে।");
+  },
+  async add(){
+    const title=val("t"),desc=val("d"),pay=Number(val("p"));
+    if(!title||!Number.isInteger(pay)||pay<1)return say("কাজের নাম ও পারিশ্রমিক দিন।");
+    await db.collection("tasks").add({title,desc,pay});
+    $("t").value=$("d").value=$("p").value="";say("কাজ যোগ হয়েছে।");
+  },
+  del:b=>db.doc("tasks/"+b.dataset.id).delete(),
+  set:b=>db.doc(b.dataset.c+"/"+b.dataset.id).update({status:b.dataset.s})
+};
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("button");if(!b)return;say("");
+  if(b.dataset.tab){tab=b.dataset.tab;draw(true);return}
+  b.disabled=true;
+  try{await actions[b.dataset.a](b)}catch(x){fail(x)}
+  b.disabled=false;
+});
+</script>
+</body>
+</html>
